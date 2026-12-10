@@ -13,6 +13,7 @@ from pathlib import Path
 import os
 
 from bot.config import (
+    ACCESS_RESTRICTIONS_ENABLED,
     APP_DIR,
     FREE_TRIAL_IMAGES,
     IMAGE_COOLDOWN_SEC,
@@ -389,6 +390,9 @@ def _evaluate_feature_access(
     if feature == FeatureKind.PRACTICE.value or is_vip:
         return ImageAccessResult(status=ImageAccessStatus.OK, **base)
 
+    if not ACCESS_RESTRICTIONS_ENABLED:
+        return ImageAccessResult(status=ImageAccessStatus.OK, **base)
+
     if phase == UserAccessPhase.RESTRICTED and free_limit_reached(solves_used, guides_used):
         return ImageAccessResult(status=ImageAccessStatus.FREE_LIMIT_REACHED, **base)
 
@@ -676,7 +680,9 @@ def quota_status_for_user(user_id: int) -> str:
     guide = check_feature_access(uid, FeatureKind.GUIDE, now=ts)
 
     lines: list[str] = []
-    if is_vip and expires_at is not None:
+    if not ACCESS_RESTRICTIONS_ENABLED:
+        lines.append("מצב: גישה חופשית — ללא הגבלה.")
+    elif is_vip and expires_at is not None:
         lines.append(f"מצב: VIP — ללא הגבלה (נותרו {_days_left_hebrew(expires_at, ts)}).")
     elif has_coupon and expires_at is not None:
         lines.append(f"מצב: חבילה בתוקף (נותרו {_days_left_hebrew(expires_at, ts)}).")

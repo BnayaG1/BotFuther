@@ -16,6 +16,7 @@ T0 = 1_700_000_000.0
 def access_db(tmp_path, monkeypatch):
     db_path = tmp_path / "test_access.db"
     monkeypatch.setattr(access, "DB_PATH", db_path)
+    monkeypatch.setattr(access, "ACCESS_RESTRICTIONS_ENABLED", True)
     monkeypatch.setattr(config, "IMAGE_COOLDOWN_SEC", 0.0)
     monkeypatch.setattr(access, "FEATURE_COOLDOWN_SEC", 0.0)
     access.close_access_db()
@@ -28,6 +29,7 @@ def access_db(tmp_path, monkeypatch):
 def cooldown_db(tmp_path, monkeypatch):
     db_path = tmp_path / "test_cooldown.db"
     monkeypatch.setattr(access, "DB_PATH", db_path)
+    monkeypatch.setattr(access, "ACCESS_RESTRICTIONS_ENABLED", True)
     monkeypatch.setattr(config, "IMAGE_COOLDOWN_SEC", 600.0)
     monkeypatch.setattr(access, "FEATURE_COOLDOWN_SEC", 600.0)
     access.close_access_db()

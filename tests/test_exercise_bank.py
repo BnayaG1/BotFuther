@@ -172,6 +172,7 @@ def test_exercise_bank_cooldown_none_before_first_pick(bank_db, monkeypatch):
 
 
 def test_exercise_bank_cooldown_blocks_then_clears(bank_db, monkeypatch):
+    monkeypatch.setattr(exercise_bank, "ACCESS_RESTRICTIONS_ENABLED", True)
     monkeypatch.setattr(exercise_bank, "EXERCISE_BANK_COOLDOWN_SEC", 1200.0)
     exercise_bank.add_exercise(SIMPLY_SUPPORTED_EXTRACTED)
     exercise_bank.add_exercise(CANTILEVER_EXTRACTED)

@@ -15,6 +15,7 @@ from pathlib import Path
 from telegram.error import BadRequest
 
 from bot.config import (
+    ACCESS_RESTRICTIONS_ENABLED,
     EXERCISE_BANK_COOLDOWN_SEC,
     EXERCISE_BANK_DB_PATH,
     EXERCISE_BANK_IMAGES_DIR,
@@ -375,6 +376,8 @@ def exercise_bank_cooldown_remaining_sec(user_id: int, *, now: float | None = No
     from bot.access import user_has_bank_unlock
 
     if user_has_bank_unlock(user_id):
+        return None
+    if not ACCESS_RESTRICTIONS_ENABLED:
         return None
     if EXERCISE_BANK_COOLDOWN_SEC <= 0:
         return None

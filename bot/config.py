@@ -353,6 +353,9 @@ IMAGE_COOLDOWN_SEC = float(max(0, _env_int("IMAGE_COOLDOWN_SEC", 600)))
 IMAGE_GUEST_COOLDOWN_SEC = float(max(0, _env_int("IMAGE_GUEST_COOLDOWN_SEC", 1200)))
 EXERCISE_BANK_COOLDOWN_SEC = float(max(0, _env_int("EXERCISE_BANK_COOLDOWN_SEC", 900)))
 FREE_TRIAL_IMAGES = max(0, _env_int("FREE_TRIAL_IMAGES", 2))
+# מגבלות גישה (מכסה חינמית, המתנה בין שימושים, המתנת בנק תרגילים): כבוי = גישה חופשית לכולם.
+# ACCESS_RESTRICTIONS_ENABLED=1 מפעיל מחדש את כל המגבלות.
+ACCESS_RESTRICTIONS_ENABLED = _env_bool("ACCESS_RESTRICTIONS_ENABLED", False)
 
 # תשלום בביט לרכישת חבילה (החלף BIT_PHONE ב-.env)
 BIT_PHONE = os.getenv("BIT_PHONE", "").strip() or "05X-XXXXXXX"
