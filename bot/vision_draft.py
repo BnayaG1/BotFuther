@@ -1,42 +1,22 @@
 # -*- coding: utf-8 -*-
-"""מסלול OpenAI לתמונת תרגיל: שער (gate) -> חילוץ בקריאה אחת -> ולידציה בקוד -> טיוטה.
+"""סכמות החילוץ + ולידציה בקוד ובניית טיוטה מתמונת תרגיל.
 
 הפלט הוא ``extracted`` בפורמט הטיוטה הקיים (beam.supports / beam.loads) —
 התצוגה, העריכה והחישוב אחרי אישור הם המנגנונים הקיימים. הקובץ לא מחשב דבר.
+הקריאה למודל עצמה נמצאת ב-``bot/vision_gemini.py``.
 """
 from __future__ import annotations
 
-import base64
-import logging
 from dataclasses import dataclass
-from io import BytesIO
 from typing import Literal
 
-import httpx
-from PIL import Image
 from pydantic import BaseModel
 
-from bot.config import (
-    KN_PER_TON,
-    OPENAI_BASE_URL,
-    OPENAI_EXTRACT_MODEL,
-    OPENAI_GATE_MODEL,
-    OPENAI_IMAGE_MAX_PX,
-    OPENAI_TIMEOUT_SEC,
-    VISION_PROVIDER,
-)
+from bot.config import KN_PER_TON
 from bot.draft_format import _recompute_inclined_components, sync_beam_distributed_loads
-from bot.env import env
-from bot.prompt_loader import load_prompt_text
 from bot.vision import resolve_beam_support_geometry
 
-log = logging.getLogger("beam_telegram_bot")
-
 # --- הודעות למשתמש (עברית) ---
-MSG_NOT_STATICS = (
-    "התמונה שנשלחה אינה תרגיל סטטיקה.\n"
-    "שלח/י תמונה של קורה עם הסמכים והעומסים."
-)
 MSG_UNSUPPORTED_SUPPORTS = (
     "זה תרגיל סטטיקה, אבל הבוט תומך רק בקורה על שני סמכים (נעץ וגליל) "
     "או בקורה עם סמך אחד רתום (ריתום)."
@@ -49,12 +29,6 @@ _POS_TOL_M = 0.01
 
 
 # --- סכמות pydantic (כל שדה שלא נראה בתמונה חייב להיות null) ---
-class GateVerdict(BaseModel):
-    is_statics: bool
-    support_type: Literal["two_supports", "fixed", "other", "none"]
-    reason: str
-
-
 class DraftSupport(BaseModel):
     type: Literal["pin", "roller", "fixed", "other"] | None
     x: float | None
@@ -82,110 +56,10 @@ class DraftExtraction(BaseModel):
 
 
 @dataclass
-class OpenAIOutcome:
+class ExtractionOutcome:
     status: Literal["not_statics", "unsupported_supports", "unsupported_data", "ready"]
     message: str
     extracted: dict | None = None
-
-
-def openai_provider_enabled() -> bool:
-    """True רק כש-VISION_PROVIDER=openai וקיים OPENAI_API_KEY; אחרת נשארים על Gemini."""
-    if VISION_PROVIDER != "openai":
-        return False
-    if not env("OPENAI_API_KEY"):
-        log.warning("VISION_PROVIDER=openai but OPENAI_API_KEY is missing — using Gemini")
-        return False
-    return True
-
-
-# --- קריאות API ---
-def _to_data_url(image_bytes: bytes, mime_type: str) -> str:
-    """מקטין רק אם הצלע הארוכה גדולה מהמקסימום; אף פעם לא מגדיל."""
-    try:
-        with Image.open(BytesIO(image_bytes)) as img:
-            longest = max(img.size)
-            if longest > OPENAI_IMAGE_MAX_PX:
-                scale = OPENAI_IMAGE_MAX_PX / float(longest)
-                small = img.convert("RGB").resize(
-                    (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
-                    Image.Resampling.LANCZOS,
-                )
-                buf = BytesIO()
-                small.save(buf, format="JPEG", quality=90)
-                image_bytes, mime_type = buf.getvalue(), "image/jpeg"
-    except OSError as exc:
-        log.warning("OpenAI image downscale skipped: %s", exc)
-    b64 = base64.b64encode(image_bytes).decode("ascii")
-    return f"data:{mime_type or 'image/jpeg'};base64,{b64}"
-
-
-def _client() -> httpx.Client:
-    """קריאות REST ישירות דרך httpx (כבר תלות של הבוט) — בלי חבילת openai."""
-    return httpx.Client(
-        base_url=OPENAI_BASE_URL,
-        headers={"Authorization": f"Bearer {env('OPENAI_API_KEY')}"},
-        timeout=OPENAI_TIMEOUT_SEC,
-    )
-
-
-def _strict_schema(node):
-    """מתאים סכמת pydantic לפורמט strict של OpenAI: כל השדות חובה, בלי שדות נוספים."""
-    if isinstance(node, dict):
-        if "properties" in node:
-            node["additionalProperties"] = False
-            node["required"] = list(node["properties"].keys())
-        for value in node.values():
-            _strict_schema(value)
-    elif isinstance(node, list):
-        for item in node:
-            _strict_schema(item)
-    return node
-
-
-def _structured_call(
-    client: httpx.Client,
-    *,
-    model: str,
-    system: str,
-    data_url: str,
-    detail: str,
-    schema: type[BaseModel],
-    max_tokens: int,
-):
-    """קריאה אחת עם פלט JSON קשיח; האימות הסופי ב-pydantic."""
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": "Analyze this image."},
-                    {"type": "image_url", "image_url": {"url": data_url, "detail": detail}},
-                ],
-            },
-        ],
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": schema.__name__,
-                "strict": True,
-                "schema": _strict_schema(schema.model_json_schema()),
-            },
-        },
-        "reasoning_effort": "low",
-        "max_completion_tokens": max_tokens,
-    }
-    response = client.post("/chat/completions", json=payload)
-    if response.status_code >= 400:
-        raise ValueError(f"OpenAI HTTP {response.status_code}: {response.text[:300]}")
-    message = response.json()["choices"][0]["message"]
-    if message.get("refusal"):
-        raise ValueError(f"OpenAI refused: {message['refusal']}")
-    content = message.get("content")
-    if not content:
-        raise ValueError("OpenAI returned empty content")
-    return schema.model_validate_json(content)
 
 
 # --- ולידציה בקוד ובניית טיוטה ---
@@ -227,7 +101,7 @@ def _issues_message(header: str, issues: list[str]) -> str:
     return "\n".join(lines)
 
 
-def build_draft_from_extraction(ex: DraftExtraction) -> OpenAIOutcome:
+def build_draft_from_extraction(ex: DraftExtraction) -> ExtractionOutcome:
     """ולידציה בקוד (לא במודל) ובניית ``extracted`` בפורמט הטיוטה הקיים."""
     support_issues: list[str] = []
     data_issues: list[str] = []
@@ -274,7 +148,7 @@ def build_draft_from_extraction(ex: DraftExtraction) -> OpenAIOutcome:
     elif n == 1 and kinds[0] != "fixed":
         support_issues.append(f"זוהה סמך יחיד מסוג {_SUPPORT_HE[kinds[0]]} (נדרש ריתום)")
     if support_issues:
-        return OpenAIOutcome(
+        return ExtractionOutcome(
             "unsupported_supports",
             _issues_message(MSG_UNSUPPORTED_SUPPORTS, support_issues),
         )
@@ -298,7 +172,7 @@ def build_draft_from_extraction(ex: DraftExtraction) -> OpenAIOutcome:
     if len(supports_out) == 2 and abs(supports_out[0]["x"] - supports_out[1]["x"]) <= _POS_TOL_M:
         support_issues.append("שני הסמכים באותו מיקום")
     if support_issues:
-        return OpenAIOutcome(
+        return ExtractionOutcome(
             "unsupported_supports",
             _issues_message(MSG_UNSUPPORTED_SUPPORTS, support_issues),
         )
@@ -426,7 +300,7 @@ def build_draft_from_extraction(ex: DraftExtraction) -> OpenAIOutcome:
         loads_out.append(entry)
 
     if data_issues:
-        return OpenAIOutcome(
+        return ExtractionOutcome(
             "unsupported_data", _issues_message(MSG_UNSUPPORTED_DATA, data_issues)
         )
 
@@ -445,44 +319,8 @@ def build_draft_from_extraction(ex: DraftExtraction) -> OpenAIOutcome:
     extracted = {
         "exercise_type": "beam",
         "beam": beam,
-        "extraction_pipeline": "openai_single",
+        "extraction_pipeline": "gemini_two_stage",
         # המומנטים כבר בסימן האתר (עם השעון = חיובי) — מונע היפוך ב-finalize.
         "_moment_sign_aligned": True,
     }
-    return OpenAIOutcome("ready", MSG_READY, extracted)
-
-
-# --- נקודת כניסה ---
-def analyze_exercise_image(image_bytes: bytes, mime_type: str) -> OpenAIOutcome:
-    """שער -> (רק אם עבר) חילוץ בקריאה אחת -> ולידציה. סינכרוני; להריץ ב-to_thread."""
-    client = _client()
-    data_url = _to_data_url(image_bytes, mime_type)
-
-    gate = _structured_call(
-        client,
-        model=OPENAI_GATE_MODEL,
-        system=load_prompt_text("vision/openai_gate.txt"),
-        data_url=data_url,
-        detail="auto",
-        schema=GateVerdict,
-        max_tokens=1500,
-    )
-    log.info("OpenAI gate: %s", gate.model_dump())
-    if not gate.is_statics:
-        return OpenAIOutcome("not_statics", MSG_NOT_STATICS)
-    if gate.support_type not in ("two_supports", "fixed"):
-        reason = gate.reason.strip()[:200]
-        message = MSG_UNSUPPORTED_SUPPORTS + (f"\n- {reason}" if reason else "")
-        return OpenAIOutcome("unsupported_supports", message)
-
-    extraction = _structured_call(
-        client,
-        model=OPENAI_EXTRACT_MODEL,
-        system=load_prompt_text("vision/openai_extract.txt"),
-        data_url=data_url,
-        detail="high",
-        schema=DraftExtraction,
-        max_tokens=8000,
-    )
-    log.info("OpenAI extraction: %s", extraction.model_dump())
-    return build_draft_from_extraction(extraction)
+    return ExtractionOutcome("ready", MSG_READY, extracted)

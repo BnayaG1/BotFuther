@@ -17,12 +17,8 @@ from bot.config import (
     FALLBACK_MODELS,
     IMAGE_JPEG_QUALITY,
     IMAGE_MAX_PX,
-    IMAGE_MIN_VISION_PX,
     TEMP_IMAGE_DIR,
     VISION_BEAM_CROP,
-    VISION_FAST_IMAGE_MIN_PX,
-    VISION_FAST_MODE,
-    VISION_PROVIDER,
 )
 from bot.gemini_chat import gemini_runtime, generate_content_with_retries
 from bot.vision import parse_json_from_llm_text
@@ -179,14 +175,10 @@ def prepare_image_for_vision(
     temp: TempImageFile,
     *,
     max_px: int = IMAGE_MAX_PX,
-    min_px: int | None = None,
+    min_px: int = 0,  # בלי הגדלת תמונה
 ) -> TempImageFile:
     """מכין תמונה ל-Gemini Vision — חיתוך קורה, חדות/ניגודיות, JPEG איכות גבוה."""
     temp = _maybe_crop_temp_image(temp)
-    if min_px is None:
-        min_px = VISION_FAST_IMAGE_MIN_PX if VISION_FAST_MODE else IMAGE_MIN_VISION_PX
-        if VISION_PROVIDER == "openai":
-            min_px = 0  # מסלול OpenAI: בלי הגדלת תמונה
     original_path = temp.path
     prepared_path = original_path.with_name(f"{original_path.stem}_vision.jpg")
     before_bytes = original_path.stat().st_size
@@ -239,11 +231,9 @@ def prepare_image_path_for_vision(
     source_path: Path,
     *,
     max_px: int = IMAGE_MAX_PX,
-    min_px: int | None = None,
+    min_px: int = 0,  # בלי הגדלת תמונה
 ) -> tuple[bytes, str]:
     """מכין bytes ל-Gemini מקובץ על הדיסק — בלי למחוק את המקור."""
-    if min_px is None:
-        min_px = VISION_FAST_IMAGE_MIN_PX if VISION_FAST_MODE else IMAGE_MIN_VISION_PX
     work_path = _maybe_crop_image_path(source_path.resolve())
     with Image.open(work_path) as img:
         work = _to_rgb_work_image(img)

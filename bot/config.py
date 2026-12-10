@@ -84,9 +84,7 @@ DEPRECATED_MODEL_PREFIXES = ("gemini-1.5-", "gemini-1.0-")
 
 # רזולוציה גבוהה — כתב יד ושרטוטים הנדסיים
 IMAGE_MAX_PX = 2048
-IMAGE_MIN_VISION_PX = 1400
 IMAGE_JPEG_QUALITY = 94
-VISION_MAX_OUTPUT_TOKENS = 4096
 TOOL_MAX_OUTPUT_TOKENS = 1024
 RETRYABLE_API_CODES = frozenset({429, 500, 502, 503, 504})
 MAX_TOOL_ROUNDS = 5
@@ -146,56 +144,26 @@ VISION_EXTRACT_ONLY_MODE = _env_bool("VISION_EXTRACT_ONLY_MODE", False)
 # human-in-the-loop: טיוטה לעריכה לפני חישוב (ברירת מחדל: פעיל)
 DRAFT_APPROVAL_MODE = _env_bool("DRAFT_APPROVAL_MODE", True)
 
-# מצב מהיר (ברירת מחדל): קריאת Gemini אחת + נורמליזציה — ~10–18 שניות.
-# VISION_FAST_MODE=0 + VISION_TOTAL_BUDGET_SEC=50 → staged (5 קריאות) לדיוק מקסימלי.
-VISION_PREFER_FAST = _env_bool("VISION_PREFER_FAST", True)
-VISION_FAST_MODE = _env_bool("VISION_FAST_MODE", VISION_PREFER_FAST)
-
-VISION_FAST_FALLBACK_STAGED = _env_bool("VISION_FAST_FALLBACK_STAGED", False)
-
-# אחרי כישלון ולידציה במצב מהיר: ניסיון נוסף עם מודל איכות (flash).
-VISION_QUALITY_RETRY = _env_bool("VISION_QUALITY_RETRY", False)
-VISION_QUALITY_MODEL = os.getenv("VISION_QUALITY_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-
-# חילוץ עומסים ממוקד (שלבים 3–4) כשהגיאומטריה כבר טובה — 2 קריאות במקום 5.
-VISION_LOADS_REFINE = _env_bool("VISION_LOADS_REFINE", False)
-
-# החזרת טיוטה חלקית גרועה במצב מהיר (רק אם כל ה-fallbacks נכשלו).
-VISION_ALLOW_PARTIAL_FAST = _env_bool("VISION_ALLOW_PARTIAL_FAST", False)
-
-# 429/503: ניסיון אוטומטי עם gemini-2.5-flash לפני כישלון (כשהראשי הוא lite).
-VISION_OVERLOAD_FALLBACK = _env_bool("VISION_OVERLOAD_FALLBACK", False)
-VISION_OVERLOAD_BACKOFF_SEC = _env_float("VISION_OVERLOAD_BACKOFF_SEC", 3.0)
-
-# תקציב זמן כולל לכל חילוץ תמונה (שניות).
-VISION_TOTAL_BUDGET_SEC = _env_float("VISION_TOTAL_BUDGET_SEC", 120.0)
-
 # עיבוד תמונה ברקע — תשובה מיידית "מעבד..." ואז שליחת תוצאה.
 VISION_ASYNC_ENABLED = _env_bool("VISION_ASYNC_ENABLED", True)
 VISION_ASYNC_ACK_TEXT = "מעבד..."
 
-# מגבלות כדי לשמור על התקציב.
-VISION_MAX_MODELS_PER_IMAGE = _env_int("VISION_MAX_MODELS_PER_IMAGE", 1)
-VISION_MAX_STAGED_RETRIES = _env_int("VISION_MAX_STAGED_RETRIES", 2)
 # כמה חילוצי תמונה במקביל (גלובלי) — מונע הצפה של Gemini.
 VISION_GLOBAL_CONCURRENCY = _env_int("VISION_GLOBAL_CONCURRENCY", 2)
-# ניסיונות חוזרים לכל תמונה כש-Gemini מחזיר 429/503.
-VISION_JOB_RETRY_ATTEMPTS = _env_int("VISION_JOB_RETRY_ATTEMPTS", 3)
-VISION_JOB_RETRY_BASE_SEC = _env_float("VISION_JOB_RETRY_BASE_SEC", 5.0)
-VISION_FAST_MAX_OUTPUT_TOKENS = _env_int("VISION_FAST_MAX_OUTPUT_TOKENS", 4096)
-VISION_FAST_IMAGE_MIN_PX = _env_int("VISION_FAST_IMAGE_MIN_PX", 1400)
-VISION_THINKING_BUDGET = _env_int("VISION_THINKING_BUDGET", 1024)
 
 # חיתוך אוטומטי של שרטוט הקורה (Gemini bbox + Pillow) — כבוי כברירת מחדל (חוסך קריאת API).
 VISION_BEAM_CROP = _env_bool("VISION_BEAM_CROP", False)
 
-# ספק חילוץ תמונה: gemini (ברירת מחדל) | openai (שער + חילוץ בקריאה אחת, ראו bot/vision_openai.py).
-VISION_PROVIDER = os.getenv("VISION_PROVIDER", "gemini").strip().lower() or "gemini"
-OPENAI_GATE_MODEL = os.getenv("OPENAI_GATE_MODEL", "gpt-5.6-luna").strip() or "gpt-5.6-luna"
-OPENAI_EXTRACT_MODEL = os.getenv("OPENAI_EXTRACT_MODEL", "gpt-5.6-sol").strip() or "gpt-5.6-sol"
-OPENAI_IMAGE_MAX_PX = _env_int("OPENAI_IMAGE_MAX_PX", 1600)
-OPENAI_TIMEOUT_SEC = _env_float("OPENAI_TIMEOUT_SEC", 90.0)
-OPENAI_BASE_URL = "https://api.openai.com/v1"
+# חילוץ תמונת תרגיל: שני סוכנים של גוגל על אותו מפתח (ראו bot/vision_gemini.py).
+# סוכן 1 (שער) — מודל מהיר וקל; סוכן 2 (חילוץ) — מודל חילוץ ברמת חשיבה נמוכה. אין גיבוי.
+# מפתח: GEMINI_GATE_API_KEY / GEMINI_EXTRACT_API_KEY (אופציונלי); אם ריקים — GEMINI_VISION_API_KEY לשניהם.
+GEMINI_GATE_MODEL = os.getenv("GEMINI_GATE_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite"
+GEMINI_EXTRACT_MODEL = os.getenv("GEMINI_EXTRACT_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+GEMINI_EXTRACT_THINKING_LEVEL = os.getenv("GEMINI_EXTRACT_THINKING_LEVEL", "low").strip().lower()
+GEMINI_GATE_KEY_NAMES = ("GEMINI_GATE_API_KEY", *GEMINI_VISION_KEY_NAMES)
+GEMINI_EXTRACT_KEY_NAMES = ("GEMINI_EXTRACT_API_KEY", *GEMINI_VISION_KEY_NAMES)
+GEMINI_TWO_STAGE_IMAGE_MAX_PX = _env_int("GEMINI_TWO_STAGE_IMAGE_MAX_PX", 1600)
+GEMINI_TWO_STAGE_TIMEOUT_MS = _env_int("GEMINI_TWO_STAGE_TIMEOUT_MS", 60_000)
 
 # מקובל בהנדסה אזרחית בישראל: 1 טון = 10 kN
 KN_PER_TON = 10.0

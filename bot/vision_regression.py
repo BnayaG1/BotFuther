@@ -21,10 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from bot.config import APP_DIR
-from bot.env import load_env_files, resolve_primary_model
-from bot.gemini_chat import create_gemini_client
+from bot.env import load_env_files
 from bot.images import mime_to_suffix, prepare_image_path_for_vision
-from bot.prompt_loader import build_vision_extra_instruction
 from bot.validation_fix_engine import (
     IMAGE_SUFFIXES,
     VALIDATOR_IMAGES_DIR,
@@ -33,11 +31,11 @@ from bot.validation_fix_engine import (
     save_failure_artifact,
 )
 from bot.vision import (
-    extract_exercise_with_retries,
     finalize_beam_extraction,
     infer_vision_exercise_type,
     package_extraction_response,
 )
+from bot.vision_gemini import analyze_exercise_image_gemini
 
 log = logging.getLogger("vision_regression")
 
@@ -407,20 +405,13 @@ def _strip_for_record(extracted: dict[str, Any]) -> dict[str, Any]:
 
 
 def extract_from_image_path(image_path: Path) -> dict[str, Any]:
-    """חילוץ מלא כמו הבוט — קורא ל-Gemini."""
+    """חילוץ מלא כמו הבוט (שער + חילוץ בגוגל) — קורא ל-Gemini."""
     load_env_files()
-    client = create_gemini_client()
-    model = resolve_primary_model()
     image_bytes, mime_type = prepare_image_path_for_vision(image_path)
-    extra = build_vision_extra_instruction()
-    parsed = extract_exercise_with_retries(
-        client,
-        model,
-        image_bytes,
-        mime_type,
-        extra_instruction=extra,
-    )
-    parsed = finalize_beam_extraction(parsed)
+    outcome = analyze_exercise_image_gemini(image_bytes, mime_type)
+    if outcome.extracted is None:
+        raise ValueError(outcome.message)
+    parsed = finalize_beam_extraction(outcome.extracted)
     return package_extraction_response(parsed)
 
 

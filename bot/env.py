@@ -12,6 +12,9 @@ from bot.config import (
     APP_DIR,
     DEFAULT_MODEL,
     DEPRECATED_MODEL_PREFIXES,
+    GEMINI_EXTRACT_MODEL,
+    GEMINI_EXTRACT_THINKING_LEVEL,
+    GEMINI_GATE_MODEL,
     GEMINI_VISION_KEY_NAMES,
     TELEGRAM_KEY_NAMES,
 )
@@ -105,19 +108,6 @@ def resolve_primary_model() -> str:
     return raw
 
 
-def resolve_vision_model() -> str:
-    """מודל לחילוץ תמונות — איכות גבוהה יותר מצ'אט כשמוגדר lite."""
-    explicit = env("VISION_MODEL", "GEMINI_VISION_MODEL")
-    if explicit:
-        return normalize_model_id(explicit)
-    primary = resolve_primary_model()
-    if "lite" in primary.lower():
-        from bot.config import VISION_QUALITY_MODEL
-
-        return normalize_model_id(VISION_QUALITY_MODEL)
-    return primary
-
-
 def log_startup_config(env_files: list[Path]) -> None:
     if env_files:
         for path in env_files:
@@ -135,6 +125,11 @@ def log_startup_config(env_files: list[Path]) -> None:
     )
 
     log.info("Gemini model: %s", resolve_primary_model())
-    log.info("Vision model: %s", resolve_vision_model())
+    log.info("Vision gate model: %s", GEMINI_GATE_MODEL)
+    log.info(
+        "Vision extract model: %s (thinking=%s)",
+        GEMINI_EXTRACT_MODEL,
+        GEMINI_EXTRACT_THINKING_LEVEL,
+    )
 
 
